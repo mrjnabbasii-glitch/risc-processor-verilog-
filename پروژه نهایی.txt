@@ -1,0 +1,211 @@
+//================================================================
+// مالتی‌پلکسر ۲ به ۱ پایه (۱ بیتی) - پیاده‌سازی ترکیبی با بلوک always
+//================================================================
+module mux_2x1_1bit(
+input a, input b, input sel, output reg y
+);
+always @(*) begin
+if (sel) y = b;
+else y = a;
+end
+endmodule
+
+//================================================================
+// مالتی‌پلکسر ۲ به ۱ نهایی (۴ بیتی) - نمونه‌سازی ساختاری از ۴ ماژول ۱ بیتی
+//================================================================
+module mux_2x1_4bit_top(
+input [3:0] a, input [3:0] b, input sel, output [3:0] y
+);
+mux_2x1_1bit m0 (a[0], b[0], sel, y[0]);
+mux_2x1_1bit m1 (a[1], b[1], sel, y[1]);
+mux_2x1_1bit m2 (a[2], b[2], sel, y[2]);
+mux_2x1_1bit m3 (a[3], b[3], sel, y[3]);
+endmodule
+
+//================================================================
+// مالتی‌پلکسر ۴ به ۱ پایه (۱ بیتی) - پیاده‌سازی ترکیبی با دستور case
+//================================================================
+module mux_4x1_1bit(
+input d0, input d1, input d2, input d3, input [1:0] sel, output reg y
+);
+always @(*) begin
+case (sel)
+2'b00: y = d0;
+2'b01: y = d1;
+2'b10: y = d2;
+2'b11: y = d3;
+default: y = 1'b0;
+endcase
+end
+endmodule
+
+//================================================================
+// مالتی‌پلکسر ۴ به ۱ نهایی (۴ بیتی) - نمونه‌سازی ساختاری از ۴ ماژول ۱ بیتی
+//================================================================
+module mux_4x1_4bit_top(
+input [3:0] d0, input [3:0] d1, input [3:0] d2, input [3:0] d3,
+input [1:0] sel, output [3:0] y
+);
+mux_4x1_1bit m0 (d0[0], d1[0], d2[0], d3[0], sel, y[0]);
+mux_4x1_1bit m1 (d0[1], d1[1], d2[1], d3[1], sel, y[1]);
+mux_4x1_1bit m2 (d0[2], d1[2], d2[2], d3[2], sel, y[2]);
+mux_4x1_1bit m3 (d0[3], d1[3], d2[3], d3[3], sel, y[3]);
+endmodule
+
+//================================================================
+// دکودر ۲ به ۴ برای کنترل خطوط فعال‌ساز (Enable) رجیسترها
+//================================================================
+module decoder_2to4(
+input [1:0] sel, input en, output reg [3:0] y
+);
+always @(*) begin
+if (en) begin
+case (sel)
+2'b00: y = 4'b0001;
+2'b01: y = 4'b0010;
+2'b10: y = 4'b0100;
+2'b11: y = 4'b1000;
+default: y = 4'b0000;
+endcase
+end else y = 4'b0000;
+end
+endmodule
+
+//================================================================
+// واحد محاسبه و منطق ۴ بیتی (ALU)
+//================================================================
+module alu_4bit(
+input [3:0] x, input [3:0] z, input [2:0] op, output reg [3:0] y
+);
+always @(*) begin
+case (op)
+3'b000: y = x + z; // جمع
+3'b001: y = x - z; // تفریق
+3'b010: y = x & z; // AND منطقی
+3'b011: y = x | z; // OR منطقی
+3'b100: y = x ^ z; // XOR منطقی
+3'b101: y = ~x; // NOT منطقی
+3'b110: y = x + 1'b1; // افزایش یک واحدی (Increment)
+3'b111: y = x - 1'b1; // کاهش یک واحدی (Decrement)
+default: y = 4'b0000;
+endcase
+end
+endmodule
+
+//================================================================
+// رجیستر ۴ بیتی (با پاک کردن و پیش‌تنظیم سنکرون و ریست آسنکرون)
+//================================================================
+module reg4(
+input clk, input reset, input load, input clear, input preset,
+input [3:0] preset_data, input [3:0] d, output reg [3:0] q
+);
+always @(posedge clk or posedge reset) begin
+if (reset) q <= 4'b0000; // ریست آسنکرون با اولویت بالا
+else begin
+if (clear) q <= 4'b0000; // پاک کردن سنکرون
+else if (preset) q <= preset_data; // مقداردهی اولیه پیش‌فرض به صورت سنکرون
+else if (load) q <= d; // بارگذاری داده به صورت سنکرون
+end
+end
+endmodule
+
+//================================================================
+// ماژول اصلی: پردازنده ۴ بیتی نهایی
+//================================================================
+module risc_4bit_final(
+input [3:0] input_data, // داده ورودی بیرونی
+input [16:0] cw, // کلمه کنترلی (Control Word)
+input clk, // سیگنال کلاک
+input reset, // سیگنال ریست اصلی
+output [3:0] reg0_out, // خروجی رجیستر ۰
+output [3:0] reg1_out, // خروجی رجیستر ۱
+output [3:0] reg2_out, // خروجی رجیستر ۲
+output [3:0] reg3_out, // خروجی رجیستر ۳
+output [3:0] alu_out // خروجی واحد ALU
+);
+// تعریف باس‌های میانی برای اتصالات
+wire [3:0] load_lines, preset_lines, clear_lines, a_bus, b_bus, write_bus;
+
+decoder_2to4 u_load (.sel(cw[8:7]), .en(cw[16]), .y(load_lines));
+decoder_2to4 u_preset (.sel(cw[13:12]), .en(cw[15]), .y(preset_lines));
+decoder_2to4 u_clear (.sel(cw[11:10]), .en(cw[14]), .y(clear_lines));
+
+// مالتی‌پلکسرهای ۴ به ۱ برای انتخاب ورودی‌های ALU از بین رجیسترها
+mux_4x1_4bit_top u_mux_a (.d0(reg0_out), .d1(reg1_out), .d2(reg2_out), .d3(reg3_out), .sel(cw[4:3]), .y(a_bus));
+mux_4x1_4bit_top u_mux_b (.d0(reg0_out), .d1(reg1_out), .d2(reg2_out), .d3(reg3_out), .sel(cw[6:5]), .y(b_bus));
+
+// واحد پردازشگر اصلی
+alu_4bit u_alu (.x(a_bus), .z(b_bus), .op(cw[2:0]), .y(alu_out));
+
+// مالتی‌پلکسر ۲ به ۱ برای انتخاب منبع داده ورودی به رجیسترها (ALU یا ورودی مستقیم)
+mux_2x1_4bit_top u_src (.a(alu_out), .b(input_data), .sel(cw[9]), .y(write_bus));
+
+// نمونه‌سازی ۴ رجیستر پردازنده با مقادیر پیش‌فرض متفاوت برای حالت Preset
+reg4 r0 (clk, reset, load_lines[0], clear_lines[0], preset_lines[0], 4'b0001, write_bus, reg0_out);
+reg4 r1 (clk, reset, load_lines[1], clear_lines[1], preset_lines[1], 4'b0010, write_bus, reg1_out);
+reg4 r2 (clk, reset, load_lines[2], clear_lines[2], preset_lines[2], 4'b0100, write_bus, reg2_out);
+reg4 r3 (clk, reset, load_lines[3], clear_lines[3], preset_lines[3], 4'b1000, write_bus, reg3_out);
+endmodule
+
+
+
+
+module tb_risc();
+reg [3:0] input_data;
+reg [16:0] cw;
+reg clk;
+reg reset;
+wire [3:0] r0, r1, r2, r3, alu_res;
+
+// فراخوانی ماژول اصلی تحت تست
+risc_4bit_final uut (
+.input_data(input_data),
+.cw(cw),
+.clk(clk),
+.reset(reset),
+.reg0_out(r0),
+.reg1_out(r1),
+.reg2_out(r2),
+.reg3_out(r3),
+.alu_out(alu_res)
+);
+
+// تولید موج کلاک (زمان تناوب ۱۰ نانوثانیه)
+always #5 clk = ~clk;
+
+initial begin
+// مقداردهی اولیه به سیگنال‌ها
+clk = 0;
+reset = 1;
+cw = 0;
+input_data = 0;
+
+// خروج از ریست بعد از ۱۵ نانوثانیه
+#15 reset = 0;
+
+// : لود کردن مقدار ۵ از پورت ورودی به رجیستر R0
+input_data = 4'b0101;
+cw = 17'b1_000000_1_00_00_00_000;
+#10;
+
+// : لود کردن مقدار ۳ از پورت ورودی به رجیستر R1
+input_data = 4'b0011;
+cw = 17'b1_000000_1_01_00_00_000;
+#10;
+
+// : جمع دو رجیستر R0 و R1 و ذخیره خروجی ALU در R2 (حاصل باید ۸ شود)
+cw = 17'b1_000000_0_10_01_00_000;
+#10;
+
+// : پاک کردن (Clear) رجیستر R0 به طور سنکرون
+cw = 17'b0_01_00_00_0_00_00_00_000;
+#10;
+
+// : مقداردهی اولیه سفارشی (Preset) به رجیستر R3 (مقدار ثابت ۱۰۰۰)
+cw = 17'b0_10_11_00_0_00_00_00_000;
+#10;
+
+#20;
+// در این بخش شبیه‌سازی متوقف نمی‌شود و تا زمان دلخواه در محیط شبیه‌ساز ادامه می‌یابد.
+end
+endmodule
